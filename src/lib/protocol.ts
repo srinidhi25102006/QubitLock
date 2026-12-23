@@ -7,7 +7,18 @@
  * simplification of physical depolarizing/optical channel noise).
  */
 
+import { runCascade, type CascadeOptions, type CascadeResult } from './cascade';
 import { intercept, type EveStrategy } from './eve';
+import {
+  DEFAULT_EPSILON,
+  KEY_UNUSABLE_STATUS,
+  computeFinalKeyLength,
+  type FinalKeyLengthResult,
+} from './keyrate';
+import {
+  amplifyPrivacy,
+  type PrivacyAmplificationResult,
+} from './privacy';
 import {
   DEFAULT_QBER_THRESHOLD,
   decideVerdict,
@@ -181,5 +192,132 @@ export function runSession(params: SessionParams, seed: number): SessionResult {
     checkErrors,
     qberEstimate,
     verdict,
+  };
+}
+
+export type FullSessionStatus =
+  | 'KEY_ESTABLISHED'
+  | 'ABORT'
+  | typeof KEY_UNUSABLE_STATUS
+  | 'UNCONFIRMED_KEY';
+
+export interface FullSessionOptions {
+  /** Finite-key security parameter epsilon (default 1e-6). */
+  eps?: number;
+  /** Optional Cascade configuration (default 4 passes, 32 confirmation rounds). */
+  cascade?: CascadeOptions;
+}
+
+export interface FullSessionResult {
+  session: SessionResult;
+  status: FullSessionStatus;
+  cascade: CascadeResult | null;
+  keyLength: FinalKeyLengthResult | null;
+  privacy: PrivacyAmplificationResult | null;
+  /** Final reconciled & privacy-amplified secret key for Alice (empty if aborted/unusable). */
+  aliceFinalKey: Bit[];
+  /** Final reconciled & privacy-amplified secret key for Bob (empty if aborted/unusable). */
+  bobFinalKey: Bit[];
+  /** Final extracted key length (0 if aborted/unusable). */
+  finalKeyLength: number;
+  /** Total parity bits disclosed during error correction (0 if aborted before EC). */
+  leakEC: number;
+}
+
+/**
+ * Derive a deterministic post-processing RNG from the session seed without
+ * perturbing Stage 1's `runSession` RNG stream.
+ */
+function createPostProcessingRng(seed: number) {
+  return mulberry32((seed ^ 0x51a7e2c1) | 0);
+}
+
+/**
+ * Run the full BB84 pipeline: Stage 1 quantum transmission + sifting + QBER
+ * estimation, followed (if ACCEPT) by Cascade error correction, finite-key
+ * length estimation, and Toeplitz privacy amplification.
+ */
+export function runFullSession(
+  params: SessionParams,
+  seed: number,
+  options: FullSessionOptions = {},
+): FullSessionResult {
+  const session = runSession(params, seed);
+  if (session.verdict === 'ABORT') {
+    return {
+      session,
+      status: 'ABORT',
+      cascade: null,
+      keyLength: null,
+      privacy: null,
+      aliceFinalKey: [],
+      bobFinalKey: [],
+      finalKeyLength: 0,
+      leakEC: 0,
+    };
+  }
+
+  const ppRng = createPostProcessingRng(seed);
+  const cascade = runCascade(
+    session.aliceKey,
+    session.bobKey,
+    session.qberEstimate,
+    ppRng,
+    options.cascade,
+  );
+
+  if (!cascade.confirmed) {
+    return {
+      session,
+      status: 'UNCONFIRMED_KEY',
+      cascade,
+      keyLength: null,
+      privacy: null,
+      aliceFinalKey: [],
+      bobFinalKey: [],
+      finalKeyLength: 0,
+      leakEC: cascade.leakEC,
+    };
+  }
+
+  const keyLength = computeFinalKeyLength({
+    keyLength: session.aliceKey.length,
+    qberEstimate: session.qberEstimate,
+    checkBitCount: session.checkIndices.length,
+    leakEC: cascade.leakEC,
+    eps: options.eps ?? DEFAULT_EPSILON,
+  });
+
+  if (!keyLength.usable) {
+    return {
+      session,
+      status: KEY_UNUSABLE_STATUS,
+      cascade,
+      keyLength,
+      privacy: null,
+      aliceFinalKey: [],
+      bobFinalKey: [],
+      finalKeyLength: 0,
+      leakEC: cascade.leakEC,
+    };
+  }
+
+  const privacy = amplifyPrivacy(
+    session.aliceKey,
+    cascade.correctedKey,
+    keyLength.finalLength,
+    ppRng,
+  );
+
+  return {
+    session,
+    status: 'KEY_ESTABLISHED',
+    cascade,
+    keyLength,
+    privacy,
+    aliceFinalKey: privacy.aliceFinalKey,
+    bobFinalKey: privacy.bobFinalKey,
+    finalKeyLength: keyLength.finalLength,
+    leakEC: cascade.leakEC,
   };
 }
