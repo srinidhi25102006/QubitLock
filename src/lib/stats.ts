@@ -4,7 +4,12 @@
  */
 
 import type { EveStrategy } from './eve';
+import { asymptoticKeyRate } from './keyrate';
+import { runFullSession, runSession, type FullSessionResult } from './protocol';
 import type { Bit } from './quantum';
+import { mulberry32, randBasis, randBit } from './rng';
+import { encode, measure } from './quantum';
+import { intercept } from './eve';
 
 export interface ScenarioPreset {
   id: string;
@@ -124,4 +129,411 @@ export function stdDev(values: readonly number[]): number {
     sumSq += d * d;
   }
   return Math.sqrt(sumSq / (values.length - 1));
+}
+
+/* -------------------------------------------------------------------------- */
+/* Shareable URL parameter encoding / decoding                                */
+/* -------------------------------------------------------------------------- */
+
+export interface UrlSessionParams {
+  numQubits: number;
+  pEve: number;
+  channelError: number;
+  checkFraction: number;
+  eveStrategy: EveStrategy;
+  seed: number;
+}
+
+function clampNum(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+export function encodeParamsToSearch(params: UrlSessionParams): string {
+  const qs = new URLSearchParams();
+  qs.set('n', String(params.numQubits));
+  qs.set('pEve', params.pEve.toFixed(3));
+  qs.set('e', params.channelError.toFixed(4));
+  qs.set('cf', params.checkFraction.toFixed(3));
+  qs.set('strat', params.eveStrategy);
+  qs.set('seed', String(params.seed | 0));
+  return `?${qs.toString()}`;
+}
+
+export function decodeParamsFromSearch(
+  search: string,
+  fallback: UrlSessionParams,
+): UrlSessionParams {
+  const qs = new URLSearchParams(search);
+  const next: UrlSessionParams = { ...fallback };
+
+  const nRaw = qs.get('n');
+  if (nRaw !== null) {
+    const n = Number.parseInt(nRaw, 10);
+    if (Number.isFinite(n)) next.numQubits = clampNum(n, 32, 4096);
+  }
+
+  const pEveRaw = qs.get('pEve');
+  if (pEveRaw !== null) {
+    const pEve = Number.parseFloat(pEveRaw);
+    if (Number.isFinite(pEve)) next.pEve = clampNum(pEve, 0, 1);
+  }
+
+  const eRaw = qs.get('e');
+  if (eRaw !== null) {
+    const e = Number.parseFloat(eRaw);
+    if (Number.isFinite(e)) next.channelError = clampNum(e, 0, 0.1);
+  }
+
+  const cfRaw = qs.get('cf');
+  if (cfRaw !== null) {
+    const cf = Number.parseFloat(cfRaw);
+    if (Number.isFinite(cf)) next.checkFraction = clampNum(cf, 0.05, 0.5);
+  }
+
+  const stratRaw = qs.get('strat');
+  if (stratRaw === 'intercept-resend-random' || stratRaw === 'fixed-Z') {
+    next.eveStrategy = stratRaw;
+  }
+
+  const seedRaw = qs.get('seed');
+  if (seedRaw !== null) {
+    const seed = Number.parseInt(seedRaw, 10);
+    if (Number.isFinite(seed)) next.seed = seed | 0;
+  }
+
+  return next;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Monte Carlo Sweep Types & Pure Step Functions (used by Web Worker & tests) */
+/* -------------------------------------------------------------------------- */
+
+export interface QberSweepPoint {
+  pEve: number;
+  pEvePct: number;
+  meanQber: number;
+  stdDevQber: number;
+  /** Recharts ErrorBar expects symmetric half-width (stdDev) or [low, high]. */
+  errorBar: [number, number];
+  theoryQber: number;
+  trials: number;
+}
+
+export interface KeyRateSweepPoint {
+  channelError: number;
+  qberPct: number;
+  asymptoticRate: number;
+  measuredRate: number;
+  measuredMeanQber: number;
+  measuredTrials: number;
+  usableTrials: number;
+}
+
+export interface DetectionSweepPoint {
+  k: number;
+  theoreticalDetection: number;
+  measuredDetection: number;
+  trials: number;
+}
+
+export interface SweepConfig {
+  baseSeed: number;
+  qberTrialsPerPoint: number;
+  qberNumQubits: number;
+  eveStrategy: EveStrategy;
+  keyRateTrialsPerPoint: number;
+  keyRateNumQubits: number;
+  detectionTrialsPerPoint: number;
+}
+
+export interface SweepResult {
+  config: SweepConfig;
+  qberSweep: QberSweepPoint[];
+  keyRateCurve: { qberPct: number; asymptoticRate: number }[];
+  keyRateMeasured: KeyRateSweepPoint[];
+  detectionSweep: DetectionSweepPoint[];
+  elapsedMs: number;
+}
+
+export const DEFAULT_SWEEP_CONFIG: SweepConfig = Object.freeze({
+  baseSeed: 20261223,
+  qberTrialsPerPoint: 50,
+  qberNumQubits: 1024,
+  eveStrategy: 'intercept-resend-random',
+  keyRateTrialsPerPoint: 10,
+  keyRateNumQubits: 4096,
+  detectionTrialsPerPoint: 200,
+});
+
+export const P_EVE_GRID: readonly number[] = Object.freeze([
+  0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0,
+]);
+
+export const KEY_RATE_ERROR_GRID: readonly number[] = Object.freeze([
+  0, 0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08, 0.09, 0.1, 0.12,
+]);
+
+export const DETECTION_K_GRID: readonly number[] = Object.freeze([
+  1, 2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 20, 24, 28,
+]);
+
+/** Run one pEve point (default 50 trials) for Chart 1: mean QBER vs pEve. */
+export function runQberSweepPoint(
+  pEve: number,
+  trials: number,
+  numQubits: number,
+  eveStrategy: EveStrategy,
+  baseSeed: number,
+): QberSweepPoint {
+  const qbers: number[] = [];
+  for (let t = 0; t < trials; t++) {
+    const seed = (baseSeed + Math.round(pEve * 1000) * 1009 + t * 7919) | 0;
+    const res = runSession(
+      {
+        numQubits,
+        pEve,
+        channelError: 0,
+        checkFraction: 0.25,
+        eveStrategy,
+      },
+      seed,
+    );
+    if (Number.isFinite(res.qberEstimate)) {
+      qbers.push(res.qberEstimate);
+    }
+  }
+  const avg = mean(qbers);
+  const sd = stdDev(qbers);
+  const lowErr = Math.min(sd, avg); // Error bar never drops below 0 QBER.
+  return {
+    pEve,
+    pEvePct: Math.round(pEve * 100),
+    meanQber: avg,
+    stdDevQber: sd,
+    errorBar: [lowErr, sd],
+    theoryQber: 0.25 * pEve,
+    trials: qbers.length,
+  };
+}
+
+/** Generate smooth asymptotic Shor-Preskill curve r(Q) = max(0, 1 - 2*h(Q)). */
+export function buildAsymptoticRateCurve(
+  maxQber: number = 0.15,
+  step: number = 0.0025,
+): { qberPct: number; asymptoticRate: number }[] {
+  const curve: { qberPct: number; asymptoticRate: number }[] = [];
+  for (let q = 0; q <= maxQber + 1e-9; q += step) {
+    const clamped = Math.min(maxQber, q);
+    curve.push({
+      qberPct: Number((clamped * 100).toFixed(2)),
+      asymptoticRate: asymptoticKeyRate(clamped),
+    });
+  }
+  return curve;
+}
+
+/** Run one channel-error point using full Stage 2 sessions for Chart 2. */
+export function runKeyRateSweepPoint(
+  channelError: number,
+  trials: number,
+  numQubits: number,
+  baseSeed: number,
+): KeyRateSweepPoint {
+  const rates: number[] = [];
+  const qbers: number[] = [];
+  let usableTrials = 0;
+
+  for (let t = 0; t < trials; t++) {
+    const seed = (baseSeed + 500_000 + Math.round(channelError * 10000) * 997 + t * 6151) | 0;
+    const full = runFullSession(
+      {
+        numQubits,
+        pEve: 0,
+        channelError,
+        checkFraction: 0.25,
+      },
+      seed,
+    );
+    const n = full.session.aliceKey.length;
+    const rate = n > 0 ? full.finalKeyLength / n : 0;
+    rates.push(rate);
+    if (Number.isFinite(full.session.qberEstimate)) {
+      qbers.push(full.session.qberEstimate);
+    }
+    if (full.status === 'KEY_ESTABLISHED') {
+      usableTrials++;
+    }
+  }
+
+  const avgQber = mean(qbers);
+  return {
+    channelError,
+    qberPct: Number(((Number.isFinite(avgQber) ? avgQber : channelError) * 100).toFixed(2)),
+    asymptoticRate: asymptoticKeyRate(channelError),
+    measuredRate: mean(rates),
+    measuredMeanQber: avgQber,
+    measuredTrials: trials,
+    usableTrials,
+  };
+}
+
+/**
+ * Simulate Eve detection probability under full intercept-resend (pEve = 1, e = 0)
+ * when exactly `k` sifted qubits are revealed and checked for any disagreement.
+ * Analytic formula: P(detect) = 1 - (0.75)^k.
+ */
+export function runDetectionSweepPoint(
+  k: number,
+  trials: number,
+  baseSeed: number,
+): DetectionSweepPoint {
+  let detected = 0;
+  for (let t = 0; t < trials; t++) {
+    const rng = mulberry32((baseSeed + 900_000 + k * 4099 + t * 3571) | 0);
+    let sifted = 0;
+    let foundError = false;
+    while (sifted < k) {
+      const aBit = randBit(rng);
+      const aBasis = randBasis(rng);
+      const eveRes = intercept(encode(aBit, aBasis), 1, 'intercept-resend-random', rng);
+      const bBasis = randBasis(rng);
+      const bMeas = measure(eveRes.state, bBasis, rng);
+      if (aBasis === bBasis) {
+        sifted++;
+        if (bMeas.bit !== aBit) {
+          foundError = true;
+          break;
+        }
+      }
+    }
+    if (foundError) detected++;
+  }
+
+  return {
+    k,
+    theoreticalDetection: 1 - Math.pow(0.75, k),
+    measuredDetection: trials > 0 ? detected / trials : 0,
+    trials,
+  };
+}
+
+/* -------------------------------------------------------------------------- */
+/* JSON & CSV Export Serializers                                              */
+/* -------------------------------------------------------------------------- */
+
+function csvEscape(value: string | number | boolean | null): string {
+  if (value === null) return '';
+  const str = String(value);
+  if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+export function sessionToJson(result: FullSessionResult): string {
+  return JSON.stringify(
+    {
+      seed: result.session.seed,
+      params: result.session.params,
+      status: result.status,
+      verdict: result.session.verdict,
+      qberEstimate: result.session.qberEstimate,
+      checkErrors: result.session.checkErrors,
+      counts: {
+        transmitted: result.session.params.numQubits,
+        sifted: result.session.siftedIndices.length,
+        check: result.session.checkIndices.length,
+        rawKey: result.session.aliceKey.length,
+        leakEC: result.leakEC,
+        finalKey: result.finalKeyLength,
+      },
+      finalKeyHex: bitsToHex(result.aliceFinalKey),
+      keyLengthBudget: result.keyLength,
+      rows: result.session.rows,
+    },
+    null,
+    2,
+  );
+}
+
+export function sessionToCsv(result: FullSessionResult): string {
+  const checkSet = new Set(result.session.checkIndices);
+  const keySet = new Set(result.session.keyIndices);
+  const lines = [
+    'index,aliceBit,aliceBasis,eveIntercepted,eveBasis,eveBit,bobBasis,bobBit,basisMatch,role,isError',
+  ];
+
+  for (let i = 0; i < result.session.rows.length; i++) {
+    const r = result.session.rows[i]!;
+    const role = checkSet.has(i) ? 'CHECK' : keySet.has(i) ? 'KEY' : 'DROP';
+    const isError = r.basisMatch && r.aliceBit !== r.bobBit;
+    lines.push(
+      [
+        i,
+        r.aliceBit,
+        r.aliceBasis === 0 ? 'Z' : 'X',
+        r.eveIntercepted,
+        r.eveBasis === null ? '' : r.eveBasis === 0 ? 'Z' : 'X',
+        r.eveBit,
+        r.bobBasis === 0 ? 'Z' : 'X',
+        r.bobBit,
+        r.basisMatch,
+        role,
+        isError,
+      ]
+        .map(csvEscape)
+        .join(','),
+    );
+  }
+  return lines.join('\n');
+}
+
+export function sweepToJson(sweep: SweepResult): string {
+  return JSON.stringify(sweep, null, 2);
+}
+
+export function sweepToCsv(sweep: SweepResult): string {
+  const lines: string[] = [];
+
+  lines.push('# Chart 1: Mean QBER vs pEve');
+  lines.push('pEve,meanQber,stdDevQber,theoryQber,trials');
+  for (const pt of sweep.qberSweep) {
+    lines.push(
+      [pt.pEve, pt.meanQber, pt.stdDevQber, pt.theoryQber, pt.trials]
+        .map(csvEscape)
+        .join(','),
+    );
+  }
+
+  lines.push('');
+  lines.push('# Chart 2: Secret Key Rate vs QBER (Stage 2 measured)');
+  lines.push('channelError,qberPct,asymptoticRate,measuredRate,measuredMeanQber,measuredTrials,usableTrials');
+  for (const pt of sweep.keyRateMeasured) {
+    lines.push(
+      [
+        pt.channelError,
+        pt.qberPct,
+        pt.asymptoticRate,
+        pt.measuredRate,
+        pt.measuredMeanQber,
+        pt.measuredTrials,
+        pt.usableTrials,
+      ]
+        .map(csvEscape)
+        .join(','),
+    );
+  }
+
+  lines.push('');
+  lines.push('# Chart 3: Detection Probability vs Check Bits k');
+  lines.push('k,theoreticalDetection,measuredDetection,trials');
+  for (const pt of sweep.detectionSweep) {
+    lines.push(
+      [pt.k, pt.theoreticalDetection, pt.measuredDetection, pt.trials]
+        .map(csvEscape)
+        .join(','),
+    );
+  }
+
+  return lines.join('\n');
 }
