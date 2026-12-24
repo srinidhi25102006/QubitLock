@@ -14,6 +14,7 @@ import {
   groupHex,
   type ScenarioPreset,
 } from '../lib/stats';
+import { BasisReconciliation } from './BasisReconciliation';
 import { BlochCircle } from './BlochCircle';
 
 interface ExplainersViewProps {
@@ -296,6 +297,9 @@ export function ExplainersView({
           </div>
         )}
       </section>
+
+      {/* Basis-reconciliation animation */}
+      <BasisReconciliation session={session} />
 
       {/* Bottom row: Why was Eve caught? + One-Time-Pad Demo */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

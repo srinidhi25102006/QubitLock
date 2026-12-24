@@ -6,6 +6,7 @@
  */
 
 import {
+  COMPARISON_P_EVE_GRID,
   DETECTION_K_GRID,
   KEY_RATE_ERROR_GRID,
   P_EVE_GRID,
@@ -13,9 +14,11 @@ import {
   runDetectionSweepPoint,
   runKeyRateSweepPoint,
   runQberSweepPoint,
+  runStrategyComparisonPoint,
   type DetectionSweepPoint,
   type KeyRateSweepPoint,
   type QberSweepPoint,
+  type StrategyComparisonPoint,
   type SweepConfig,
   type SweepResult,
 } from '../lib/stats';
@@ -60,7 +63,10 @@ self.onmessage = (event: MessageEvent<SweepWorkerRequest>) => {
   try {
     const startedAt = performance.now();
     const totalSteps =
-      P_EVE_GRID.length + KEY_RATE_ERROR_GRID.length + DETECTION_K_GRID.length;
+      P_EVE_GRID.length +
+      KEY_RATE_ERROR_GRID.length +
+      DETECTION_K_GRID.length +
+      COMPARISON_P_EVE_GRID.length;
     let completed = 0;
 
     const postProgress = (label: string) => {
@@ -125,6 +131,24 @@ self.onmessage = (event: MessageEvent<SweepWorkerRequest>) => {
       completed++;
     }
 
+    const strategyComparison: StrategyComparisonPoint[] = [];
+    for (const pEve of COMPARISON_P_EVE_GRID) {
+      if (isCancelled(runId)) {
+        self.postMessage({ type: 'cancelled', runId } satisfies SweepWorkerResponse);
+        return;
+      }
+      postProgress(`Strategy comparison (pEve=${Math.round(pEve * 100)}%)`);
+      strategyComparison.push(
+        runStrategyComparisonPoint(
+          pEve,
+          config.comparisonTrialsPerPoint,
+          config.comparisonNumQubits,
+          config.baseSeed,
+        ),
+      );
+      completed++;
+    }
+
     postProgress('Done');
     const result: SweepResult = {
       config,
@@ -132,6 +156,7 @@ self.onmessage = (event: MessageEvent<SweepWorkerRequest>) => {
       keyRateCurve,
       keyRateMeasured,
       detectionSweep,
+      strategyComparison,
       elapsedMs: Math.round(performance.now() - startedAt),
     };
 

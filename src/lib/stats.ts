@@ -236,6 +236,18 @@ export interface DetectionSweepPoint {
   trials: number;
 }
 
+export interface StrategyComparisonPoint {
+  pEve: number;
+  pEvePct: number;
+  randomOverall: number;
+  randomZ: number;
+  randomX: number;
+  fixedZOverall: number;
+  fixedZZ: number;
+  fixedZX: number;
+  trials: number;
+}
+
 export interface SweepConfig {
   baseSeed: number;
   qberTrialsPerPoint: number;
@@ -244,6 +256,8 @@ export interface SweepConfig {
   keyRateTrialsPerPoint: number;
   keyRateNumQubits: number;
   detectionTrialsPerPoint: number;
+  comparisonTrialsPerPoint: number;
+  comparisonNumQubits: number;
 }
 
 export interface SweepResult {
@@ -252,6 +266,7 @@ export interface SweepResult {
   keyRateCurve: { qberPct: number; asymptoticRate: number }[];
   keyRateMeasured: KeyRateSweepPoint[];
   detectionSweep: DetectionSweepPoint[];
+  strategyComparison: StrategyComparisonPoint[];
   elapsedMs: number;
 }
 
@@ -263,10 +278,16 @@ export const DEFAULT_SWEEP_CONFIG: SweepConfig = Object.freeze({
   keyRateTrialsPerPoint: 10,
   keyRateNumQubits: 4096,
   detectionTrialsPerPoint: 200,
+  comparisonTrialsPerPoint: 30,
+  comparisonNumQubits: 1024,
 });
 
 export const P_EVE_GRID: readonly number[] = Object.freeze([
   0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0,
+]);
+
+export const COMPARISON_P_EVE_GRID: readonly number[] = Object.freeze([
+  0, 0.2, 0.4, 0.6, 0.8, 1.0,
 ]);
 
 export const KEY_RATE_ERROR_GRID: readonly number[] = Object.freeze([
@@ -417,6 +438,93 @@ export function runDetectionSweepPoint(
   };
 }
 
+function measureBasisQbers(
+  pEve: number,
+  trials: number,
+  numQubits: number,
+  strategy: EveStrategy,
+  baseSeed: number,
+): { overall: number; zQber: number; xQber: number } {
+  let totalErrors = 0;
+  let totalSifted = 0;
+  let zErrors = 0;
+  let zTotal = 0;
+  let xErrors = 0;
+  let xTotal = 0;
+
+  for (let t = 0; t < trials; t++) {
+    const seed = (baseSeed + Math.round(pEve * 1000) * 1301 + t * 7907) | 0;
+    const res = runSession(
+      {
+        numQubits,
+        pEve,
+        channelError: 0,
+        checkFraction: 0.25,
+        eveStrategy: strategy,
+      },
+      seed,
+    );
+    for (let i = 0; i < res.siftedIndices.length; i++) {
+      const row = res.rows[res.siftedIndices[i]!]!;
+      const err = row.aliceBit !== row.bobBit ? 1 : 0;
+      totalSifted++;
+      totalErrors += err;
+      if (row.aliceBasis === 0) {
+        zTotal++;
+        zErrors += err;
+      } else {
+        xTotal++;
+        xErrors += err;
+      }
+    }
+  }
+
+  return {
+    overall: totalSifted > 0 ? totalErrors / totalSifted : 0,
+    zQber: zTotal > 0 ? zErrors / zTotal : 0,
+    xQber: xTotal > 0 ? xErrors / xTotal : 0,
+  };
+}
+
+/**
+ * Compare 'intercept-resend-random' vs 'fixed-Z' Eve strategies at one pEve value.
+ * Both yield overall QBER ≈ 0.25*pEve, while fixed-Z leaves Z-basis at 0% and
+ * pushes X-basis QBER to ≈ 0.5*pEve.
+ */
+export function runStrategyComparisonPoint(
+  pEve: number,
+  trials: number,
+  numQubits: number,
+  baseSeed: number,
+): StrategyComparisonPoint {
+  const randomStats = measureBasisQbers(
+    pEve,
+    trials,
+    numQubits,
+    'intercept-resend-random',
+    (baseSeed + 1_300_000) | 0,
+  );
+  const fixedStats = measureBasisQbers(
+    pEve,
+    trials,
+    numQubits,
+    'fixed-Z',
+    (baseSeed + 1_700_000) | 0,
+  );
+
+  return {
+    pEve,
+    pEvePct: Math.round(pEve * 100),
+    randomOverall: randomStats.overall,
+    randomZ: randomStats.zQber,
+    randomX: randomStats.xQber,
+    fixedZOverall: fixedStats.overall,
+    fixedZZ: fixedStats.zQber,
+    fixedZX: fixedStats.xQber,
+    trials,
+  };
+}
+
 /* -------------------------------------------------------------------------- */
 /* JSON & CSV Export Serializers                                              */
 /* -------------------------------------------------------------------------- */
@@ -530,6 +638,26 @@ export function sweepToCsv(sweep: SweepResult): string {
   for (const pt of sweep.detectionSweep) {
     lines.push(
       [pt.k, pt.theoreticalDetection, pt.measuredDetection, pt.trials]
+        .map(csvEscape)
+        .join(','),
+    );
+  }
+
+  lines.push('');
+  lines.push('# Chart 4: Eve Strategy Comparison (Random Z/X vs Fixed-Z)');
+  lines.push('pEve,randomOverall,randomZ,randomX,fixedZOverall,fixedZZ,fixedZX,trials');
+  for (const pt of sweep.strategyComparison) {
+    lines.push(
+      [
+        pt.pEve,
+        pt.randomOverall,
+        pt.randomZ,
+        pt.randomX,
+        pt.fixedZOverall,
+        pt.fixedZZ,
+        pt.fixedZX,
+        pt.trials,
+      ]
         .map(csvEscape)
         .join(','),
     );

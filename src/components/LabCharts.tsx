@@ -522,6 +522,119 @@ export function LabCharts({
               </ResponsiveContainer>
             </div>
           </section>
+          {/* Chart 4: Eve Strategy Comparison (full width) */}
+          <section className="lg:col-span-2 rounded-xl border border-slate-800 bg-slate-900/75 p-4 flex flex-col gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-100">
+                4. Eve Strategy Comparison: Random Z/X vs Fixed-Z
+              </h3>
+              <p className="text-xs text-slate-400">
+                Both strategies cause the same overall QBER (≈ 0.25·pEve), so overall QBER alone
+                cannot distinguish them. Inspecting per-basis QBER exposes Fixed-Z immediately:
+                Z-basis stays at 0% while X-basis climbs toward 50%·pEve ({sweepResult.config.comparisonTrialsPerPoint}{' '}
+                trials/point, N={sweepResult.config.comparisonNumQubits}, e=0).
+              </p>
+            </div>
+            <div className="h-[310px] w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <ComposedChart
+                  data={sweepResult.strategyComparison}
+                  margin={{ top: 14, right: 24, bottom: 20, left: 6 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                  <XAxis
+                    dataKey="pEvePct"
+                    type="number"
+                    domain={[0, 100]}
+                    ticks={[0, 20, 40, 60, 80, 100]}
+                    stroke="#94a3b8"
+                    fontSize={11}
+                    label={{
+                      value: 'pEve (%)',
+                      position: 'insideBottom',
+                      offset: -12,
+                      fill: '#94a3b8',
+                      fontSize: 11,
+                    }}
+                  />
+                  <YAxis
+                    domain={[0, 0.55]}
+                    tickFormatter={(v: number) => `${Math.round(v * 100)}%`}
+                    stroke="#94a3b8"
+                    fontSize={11}
+                    label={{
+                      value: 'QBER',
+                      angle: -90,
+                      position: 'insideLeft',
+                      fill: '#94a3b8',
+                      fontSize: 11,
+                    }}
+                  />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: '#0f172a',
+                      borderColor: '#334155',
+                      fontSize: '12px',
+                    }}
+                    formatter={(value: unknown, name: string) => {
+                      const n = typeof value === 'number' ? value : Number(value);
+                      return Number.isFinite(n) ? [`${(n * 100).toFixed(2)}%`, name] : ['—', name];
+                    }}
+                    labelFormatter={(label) => `pEve = ${label}%`}
+                  />
+                  <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '8px' }} />
+                  <ReferenceLine
+                    y={0.11}
+                    stroke="#f59e0b"
+                    strokeDasharray="5 4"
+                    label={{
+                      value: '11% threshold',
+                      position: 'insideTopRight',
+                      fill: '#fbbf24',
+                      fontSize: 10,
+                    }}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="randomOverall"
+                    name="Random Z/X (overall)"
+                    stroke="#38bdf8"
+                    strokeWidth={2.2}
+                    dot={{ r: 3 }}
+                    isAnimationActive={false}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="fixedZOverall"
+                    name="Fixed-Z (overall)"
+                    stroke="#94a3b8"
+                    strokeWidth={2}
+                    strokeDasharray="5 4"
+                    dot={{ r: 3 }}
+                    isAnimationActive={false}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="fixedZZ"
+                    name="Fixed-Z (Z basis ≈ 0%)"
+                    stroke="#2dd4bf"
+                    strokeWidth={2.2}
+                    dot={{ r: 3 }}
+                    isAnimationActive={false}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="fixedZX"
+                    name="Fixed-Z (X basis ≈ 50%·pEve)"
+                    stroke="#fb923c"
+                    strokeWidth={2.4}
+                    dot={{ r: 3 }}
+                    isAnimationActive={false}
+                  />
+                </ComposedChart>
+              </ResponsiveContainer>
+            </div>
+          </section>
         </div>
       )}
     </div>

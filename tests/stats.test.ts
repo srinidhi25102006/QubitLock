@@ -13,6 +13,7 @@ import {
   runDetectionSweepPoint,
   runKeyRateSweepPoint,
   runQberSweepPoint,
+  runStrategyComparisonPoint,
   sessionToCsv,
   sessionToJson,
   stdDev,
@@ -131,13 +132,29 @@ describe('Stage 4 URL codec, sweeps, and exports', () => {
       keyRateCurve: buildAsymptoticRateCurve(0.15, 0.05),
       keyRateMeasured: [runKeyRateSweepPoint(0, 1, 512, 1)],
       detectionSweep: [runDetectionSweepPoint(4, 10, 1)],
+      strategyComparison: [runStrategyComparisonPoint(1, 2, 128, 1)],
       elapsedMs: 12,
     };
     const parsedSweep = JSON.parse(sweepToJson(sweep));
     expect(parsedSweep.qberSweep.length).toBe(1);
+    expect(parsedSweep.strategyComparison.length).toBe(1);
     const csv = sweepToCsv(sweep);
     expect(csv).toContain('# Chart 1: Mean QBER vs pEve');
     expect(csv).toContain('# Chart 2: Secret Key Rate vs QBER');
     expect(csv).toContain('# Chart 3: Detection Probability vs Check Bits k');
+    expect(csv).toContain('# Chart 4: Eve Strategy Comparison (Random Z/X vs Fixed-Z)');
+  });
+
+  it('strategy comparison reveals fixed-Z asymmetry (Z~0%, X~50% at pEve=1)', () => {
+    const pt = runStrategyComparisonPoint(1, 20, 1024, 2026);
+    expect(pt.pEvePct).toBe(100);
+    // Fixed-Z never disturbs Z-basis qubits when e = 0.
+    expect(pt.fixedZZ).toBe(0);
+    // X-basis under fixed-Z at pEve=1 has expected error 0.5 over ~5120 sifted X bits.
+    // SE = sqrt(0.25 / 5120) ~= 0.007; tolerance 0.04 is > 5.7 * SE.
+    expect(Math.abs(pt.fixedZX - 0.5)).toBeLessThanOrEqual(0.04);
+    expect(Math.abs(pt.fixedZOverall - 0.25)).toBeLessThanOrEqual(0.03);
+    expect(Math.abs(pt.randomOverall - 0.25)).toBeLessThanOrEqual(0.03);
+    expect(Math.abs(pt.randomZ - pt.randomX)).toBeLessThanOrEqual(0.05);
   });
 });

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ControlsPanel, type SimulatorParams } from './components/ControlsPanel';
 import { ExplainersView } from './components/ExplainersView';
 import { LabCharts } from './components/LabCharts';
@@ -16,6 +16,16 @@ import {
 } from './lib/stats';
 
 type ActiveTab = 'simulator' | 'explainers' | 'lab';
+type ThemeMode = 'dark' | 'light';
+
+function readInitialTheme(): ThemeMode {
+  try {
+    const saved = window.localStorage.getItem('bb84-theme');
+    return saved === 'light' ? 'light' : 'dark';
+  } catch {
+    return 'dark';
+  }
+}
 
 function generateSeed(): number {
   const buf = new Uint32Array(1);
@@ -71,6 +81,21 @@ export default function App() {
   );
   const [sweepResult, setSweepResult] = useState<SweepResult | null>(null);
   const [shareCopied, setShareCopied] = useState(false);
+  const [theme, setTheme] = useState<ThemeMode>(readInitialTheme);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === 'light') {
+      root.classList.add('light');
+    } else {
+      root.classList.remove('light');
+    }
+    try {
+      window.localStorage.setItem('bb84-theme', theme);
+    } catch {
+      // Ignore storage quota/privacy restrictions.
+    }
+  }, [theme]);
 
   const result = useMemo(
     () =>
@@ -180,6 +205,14 @@ export default function App() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-xs">
+            <button
+              type="button"
+              onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+              aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
+              className="rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1 text-slate-200 hover:bg-slate-800 transition-colors inline-flex items-center gap-1.5"
+            >
+              <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
+            </button>
             <button
               type="button"
               onClick={() =>
