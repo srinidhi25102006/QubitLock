@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { ControlsPanel, type SimulatorParams } from './components/ControlsPanel';
+import { ExplainersView } from './components/ExplainersView';
 import { LabCharts } from './components/LabCharts';
 import { ProtocolTimeline } from './components/ProtocolTimeline';
 import { ResultsPanel } from './components/ResultsPanel';
@@ -14,7 +15,7 @@ import {
   type SweepResult,
 } from './lib/stats';
 
-type ActiveTab = 'simulator' | 'lab';
+type ActiveTab = 'simulator' | 'explainers' | 'lab';
 
 function generateSeed(): number {
   const buf = new Uint32Array(1);
@@ -155,6 +156,17 @@ export default function App() {
               </button>
               <button
                 type="button"
+                onClick={() => setActiveTab('explainers')}
+                className={`rounded-md px-3 py-1 font-medium transition-colors ${
+                  activeTab === 'explainers'
+                    ? 'bg-sky-500/20 text-sky-100'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                Explainers
+              </button>
+              <button
+                type="button"
                 onClick={() => setActiveTab('lab')}
                 className={`rounded-md px-3 py-1 font-medium transition-colors ${
                   activeTab === 'lab'
@@ -218,6 +230,12 @@ export default function App() {
             <ProtocolTimeline session={result.session} />
             <ResultsPanel result={result} />
           </div>
+        ) : activeTab === 'explainers' ? (
+          <ExplainersView
+            result={result}
+            activePresetId={activePresetId}
+            onApplyPreset={handleApplyPreset}
+          />
         ) : (
           <LabCharts
             baseSeed={params.seed}

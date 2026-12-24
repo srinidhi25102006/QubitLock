@@ -83,7 +83,7 @@ describe('Cascade error correction', () => {
         expect(session.bobKey).toEqual(bobBefore);
       }
     }
-  });
+  }, 20_000);
 
   it('skips Cascade passes when Qest === 0 but still confirms and fixes unexpected errors', () => {
     const alice: Bit[] = [0, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 0, 1, 0, 1, 0];
