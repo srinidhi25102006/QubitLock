@@ -152,7 +152,7 @@ export default function App() {
     <div className="min-h-screen bg-slate-950 text-slate-100">
       <header className="border-b border-slate-800/90 bg-slate-950/90 backdrop-blur sticky top-0 z-20">
         <div className="mx-auto max-w-[1600px] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3 flex-wrap min-w-0">
             <div className="flex items-center gap-2.5">
               <div className="h-8 w-8 rounded-lg bg-sky-500/20 border border-sky-400/40 flex items-center justify-center font-mono text-sm font-bold text-sky-300">
                 Q
@@ -167,9 +167,15 @@ export default function App() {
               </div>
             </div>
 
-            <nav className="flex rounded-lg border border-slate-800 bg-slate-900 p-0.5 text-xs">
+            <nav
+              role="tablist"
+              aria-label="Workspace views"
+              className="flex flex-wrap rounded-lg border border-slate-800 bg-slate-900 p-0.5 text-xs"
+            >
               <button
                 type="button"
+                role="tab"
+                aria-selected={activeTab === 'simulator'}
                 onClick={() => setActiveTab('simulator')}
                 className={`rounded-md px-3 py-1 font-medium transition-colors ${
                   activeTab === 'simulator'
@@ -181,6 +187,8 @@ export default function App() {
               </button>
               <button
                 type="button"
+                role="tab"
+                aria-selected={activeTab === 'explainers'}
                 onClick={() => setActiveTab('explainers')}
                 className={`rounded-md px-3 py-1 font-medium transition-colors ${
                   activeTab === 'explainers'
@@ -192,6 +200,8 @@ export default function App() {
               </button>
               <button
                 type="button"
+                role="tab"
+                aria-selected={activeTab === 'lab'}
                 onClick={() => setActiveTab('lab')}
                 className={`rounded-md px-3 py-1 font-medium transition-colors ${
                   activeTab === 'lab'
@@ -242,6 +252,8 @@ export default function App() {
             <button
               type="button"
               onClick={handleShareUrl}
+              aria-live="polite"
+              aria-label="Copy shareable URL with current parameters and seed"
               className="rounded-md border border-sky-400/60 bg-sky-500/15 px-3 py-1 font-medium text-sky-100 hover:bg-sky-500/25 transition-colors"
             >
               {shareCopied ? 'Link copied!' : 'Share URL'}
@@ -250,9 +262,9 @@ export default function App() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1600px] p-4">
+      <main className="mx-auto max-w-[1600px] p-3 sm:p-4 min-w-0">
         {activeTab === 'simulator' ? (
-          <div className="grid grid-cols-1 xl:grid-cols-[290px_minmax(0,1fr)_340px] gap-4 items-start">
+          <div className="grid grid-cols-1 xl:grid-cols-[290px_minmax(0,1fr)_340px] gap-4 items-start min-w-0">
             <ControlsPanel
               params={params}
               activePresetId={activePresetId}

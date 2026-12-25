@@ -206,14 +206,21 @@ export function LabCharts({
 
         {/* Progress Bar */}
         {running && progress && (
-          <div className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-1.5" role="status" aria-live="polite">
             <div className="flex items-center justify-between text-xs text-slate-300 font-mono">
               <span>{progress.label}</span>
               <span>
                 {progress.completed} / {progress.total} ({progressPct}%)
               </span>
             </div>
-            <div className="h-2.5 w-full rounded bg-slate-950 border border-slate-800 overflow-hidden">
+            <div
+              role="progressbar"
+              aria-label="Monte Carlo sweep progress"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={progressPct}
+              className="h-2.5 w-full rounded bg-slate-950 border border-slate-800 overflow-hidden"
+            >
               <div
                 className="h-full bg-sky-400 transition-all duration-150"
                 style={{ width: `${progressPct}%` }}
@@ -264,7 +271,7 @@ export function LabCharts({
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart
                   data={sweepResult.qberSweep}
-                  margin={{ top: 14, right: 20, bottom: 20, left: 6 }}
+                  margin={{ top: 14, right: 20, bottom: 26, left: 6 }}
                 >
                   <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
                   <XAxis
@@ -307,7 +314,7 @@ export function LabCharts({
                     }}
                     labelFormatter={(label) => `pEve = ${label}%`}
                   />
-                  <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '8px' }} />
+                  <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '18px' }} />
                   <ReferenceLine
                     y={0.11}
                     stroke="#f59e0b"
@@ -366,7 +373,7 @@ export function LabCharts({
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart
                   data={sweepResult.detectionSweep}
-                  margin={{ top: 14, right: 20, bottom: 20, left: 6 }}
+                  margin={{ top: 14, right: 20, bottom: 26, left: 6 }}
                 >
                   <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
                   <XAxis
@@ -408,7 +415,7 @@ export function LabCharts({
                     }}
                     labelFormatter={(label) => `k = ${label} check bits`}
                   />
-                  <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '8px' }} />
+                  <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '18px' }} />
                   <Line
                     type="monotone"
                     dataKey="theoreticalDetection"
@@ -446,7 +453,7 @@ export function LabCharts({
             <div className="h-[320px] w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart
-                  margin={{ top: 14, right: 24, bottom: 20, left: 6 }}
+                  margin={{ top: 14, right: 24, bottom: 26, left: 6 }}
                 >
                   <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
                   <XAxis
@@ -489,7 +496,7 @@ export function LabCharts({
                     }}
                     labelFormatter={(label) => `QBER = ${label}%`}
                   />
-                  <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '8px' }} />
+                  <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '18px' }} />
                   <ReferenceLine
                     x={11}
                     stroke="#f59e0b"
@@ -539,7 +546,7 @@ export function LabCharts({
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart
                   data={sweepResult.strategyComparison}
-                  margin={{ top: 14, right: 24, bottom: 20, left: 6 }}
+                  margin={{ top: 14, right: 24, bottom: 26, left: 6 }}
                 >
                   <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
                   <XAxis
@@ -582,7 +589,7 @@ export function LabCharts({
                     }}
                     labelFormatter={(label) => `pEve = ${label}%`}
                   />
-                  <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '8px' }} />
+                  <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '18px' }} />
                   <ReferenceLine
                     y={0.11}
                     stroke="#f59e0b"

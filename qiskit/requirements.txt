@@ -1,0 +1,7 @@
+qiskit>=1.2,<3.0
+qiskit-aer>=0.15
+matplotlib>=3.8
+numpy>=1.26
+ipykernel>=6.29
+nbconvert>=7.16
+pylatexenc>=2.10

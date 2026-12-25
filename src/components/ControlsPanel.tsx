@@ -46,6 +46,7 @@ export function ControlsPanel({
               <button
                 key={preset.id}
                 type="button"
+                aria-pressed={active}
                 onClick={() => onApplyPreset(preset)}
                 className={`w-full text-left rounded-lg border px-3 py-2 transition-colors ${
                   active
@@ -190,6 +191,7 @@ export function ControlsPanel({
                 <button
                   key={opt.value}
                   type="button"
+                  aria-pressed={selected}
                   onClick={() => update('eveStrategy', opt.value)}
                   className={`rounded-md border px-2 py-1.5 text-xs font-medium transition-colors ${
                     selected

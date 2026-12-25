@@ -1,7 +1,12 @@
 node_modules/
 dist/
 coverage/
+.env
+.env.*
 *.local
 .DS_Store
 Thumbs.db
 *.log
+qiskit/.venv/
+qiskit/__pycache__/
+.ipynb_checkpoints/

@@ -116,3 +116,18 @@ html.light svg line[stroke="#1e293b"] {
 html.light svg text[fill="#cbd5e1"] {
   fill: #1e293b !important;
 }
+
+/* Keyboard focus visibility and 360px overflow safety */
+html,
+body {
+  overflow-x: hidden;
+}
+
+:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+html.light :focus-visible {
+  outline-color: #0284c7;
+}

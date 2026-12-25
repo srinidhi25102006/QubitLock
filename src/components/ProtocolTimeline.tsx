@@ -130,6 +130,7 @@ export function ProtocolTimeline({ session }: ProtocolTimelineProps) {
               <button
                 key={opt.id}
                 type="button"
+                aria-pressed={active}
                 onClick={() => setFilter(opt.id)}
                 className={`rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
                   active

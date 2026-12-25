@@ -86,6 +86,8 @@ export function ResultsPanel({ result }: ResultsPanelProps) {
     <aside className="rounded-xl border border-slate-800 bg-slate-900/75 p-4 flex flex-col gap-5">
       {/* Verdict Banner */}
       <div
+        role="status"
+        aria-live="polite"
         className={`rounded-lg border p-3.5 ${
           accepted
             ? 'border-teal-400/60 bg-teal-500/15 text-teal-100'
@@ -127,7 +129,14 @@ export function ResultsPanel({ result }: ResultsPanelProps) {
           </span>
         </div>
 
-        <div className="relative h-5 rounded-md bg-slate-950 border border-slate-800 overflow-visible">
+        <div
+          role="progressbar"
+          aria-label="Estimated QBER relative to threshold"
+          aria-valuemin={0}
+          aria-valuemax={Math.round(gaugeMax * 100)}
+          aria-valuenow={Number.isFinite(qEst) ? Math.round(qEst * 1000) / 10 : 0}
+          className="relative h-5 rounded-md bg-slate-950 border border-slate-800 overflow-visible"
+        >
           {/* Filled bar */}
           <div
             className={`h-full rounded-l-md transition-all duration-150 ${
@@ -240,6 +249,8 @@ export function ResultsPanel({ result }: ResultsPanelProps) {
             <button
               type="button"
               onClick={handleCopy}
+              aria-live="polite"
+              aria-label="Copy final key in hexadecimal format"
               className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] text-slate-200 hover:bg-slate-700"
             >
               {copied ? 'Copied' : 'Copy hex'}
